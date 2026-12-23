@@ -12,8 +12,20 @@ import { addContactMessage } from "../../services/firestore";
 import { useStore } from "../../store/useStore";
 import "./Contact.css";
 
+// wa.me يتطلب الرقم بالصيغة الدولية، أرقاماً فقط: 05xxxxxxxx ← 9665xxxxxxxx
+const toWhatsAppNumber = (phone: string): string => {
+  const digits = phone
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/\D/g, "")
+    .replace(/^00/, "");
+  if (/^05\d{8}$/.test(digits)) return "966" + digits.slice(1);
+  if (/^5\d{8}$/.test(digits)) return "966" + digits;
+  return digits.replace(/^9660/, "966");
+};
+
 const Contact: React.FC = () => {
   const { storeInfo } = useStore();
+  const whatsAppNumber = toWhatsAppNumber(storeInfo.storePhone || "");
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -101,16 +113,18 @@ const Contact: React.FC = () => {
               </div>
             </div>
 
-            <div className="whatsapp-btn">
-              <a
-                href="https://wa.me/966556122411"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <MessageSquare size={20} />
-                تواصل عبر واتساب
-              </a>
-            </div>
+            {whatsAppNumber && (
+              <div className="whatsapp-btn">
+                <a
+                  href={`https://wa.me/${whatsAppNumber}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <MessageSquare size={20} />
+                  تواصل عبر واتساب
+                </a>
+              </div>
+            )}
           </div>
 
           {/* Contact Form */}
