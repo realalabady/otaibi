@@ -46,7 +46,7 @@ const Header: React.FC = () => {
             {storeInfo.storePhone ? (
               <div className="header-contact">
                 <Phone size={14} aria-hidden="true" />
-                <span>{storeInfo.storePhone}</span>
+                <bdi dir="ltr">{storeInfo.storePhone}</bdi>
               </div>
             ) : (
               <div className="header-contact" />

@@ -14,7 +14,22 @@ import {
   Headphones,
 } from "lucide-react";
 import { useStore } from "../../store/useStore";
+import emkanLogo from "../../assets/payments/emkan.svg";
+import tabbyLogo from "../../assets/payments/tabby.svg";
+import tamaraLogo from "../../assets/payments/tamara.svg";
+import applePayLogo from "../../assets/payments/apple-pay.svg";
+import visaLogo from "../../assets/payments/visa.svg";
+import madaLogo from "../../assets/payments/mada.svg";
 import "./Footer.css";
+
+const PAYMENT_METHODS = [
+  { id: "emkan", name: "إمكان", logo: emkanLogo },
+  { id: "tabby", name: "تابي", logo: tabbyLogo },
+  { id: "tamara", name: "تمارا", logo: tamaraLogo },
+  { id: "apple-pay", name: "Apple Pay", logo: applePayLogo },
+  { id: "visa", name: "Visa", logo: visaLogo },
+  { id: "mada", name: "مدى", logo: madaLogo },
+] as const;
 
 const Footer: React.FC = () => {
   const { storeInfo } = useStore();
@@ -142,7 +157,7 @@ const Footer: React.FC = () => {
                 {storeInfo.storePhone && (
                   <li>
                     <Phone size={18} aria-hidden="true" />
-                    <span>{storeInfo.storePhone}</span>
+                    <bdi dir="ltr">{storeInfo.storePhone}</bdi>
                   </li>
                 )}
                 {storeInfo.storeEmail && (
@@ -160,6 +175,13 @@ const Footer: React.FC = () => {
       {/* Bottom Bar */}
       <div className="footer-bottom">
         <div className="container">
+          <ul className="footer-payments" aria-label="طرق الدفع">
+            {PAYMENT_METHODS.map(({ id, name, logo }) => (
+              <li key={id} className="payment-logo">
+                <img src={logo} alt={name} />
+              </li>
+            ))}
+          </ul>
           <p>
             © {new Date().getFullYear()} {storeName}. جميع الحقوق محفوظة.
           </p>
