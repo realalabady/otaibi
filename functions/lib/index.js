@@ -34,7 +34,7 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 var _a, _b;
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.scrapeProductFromUrl = exports.tabbyTestConnection = exports.tabbySaveSettings = exports.tabbyGetPaymentStatus = exports.tabbyCapturePayment = exports.tabbyCreateCheckout = exports.tamaraTestConnection = exports.tamaraSaveSettings = exports.tamaraAuthorizeOrder = exports.tamaraGetPaymentStatus = exports.tamaraCreateCheckout = exports.paypalGetOrderStatus = exports.paypalCaptureOrder = exports.paypalCreateOrder = exports.cjImageProxy = exports.cjSyncOrderStatuses = exports.onOrderUpdated = exports.onOrderCreated = exports.cjGetBalance = exports.cjCalculateFreight = exports.cjGetTracking = exports.cjListOrders = exports.cjConfirmOrder = exports.cjCreateOrder = exports.cjGetCategories = exports.cjGetProductInventory = exports.cjGetProductVariants = exports.cjGetProductDetail = exports.cjSearchProducts = exports.merchantSyncProductsApi = exports.merchantSyncProducts = exports.merchantSaveApiSettings = exports.merchantProductsFeed = exports.merchantProductsApi = exports.cjTestConnection = void 0;
+exports.scrapeProductFromUrl = exports.emkanSaveSettings = exports.emkanGetSettings = exports.emkanRefundPayment = exports.emkanGetRefundDetails = exports.emkanCancelPayment = exports.emkanWebhook = exports.emkanGetPaymentStatus = exports.emkanCreateCheckout = exports.emkanGetAvailability = exports.tabbyTestConnection = exports.tabbySaveSettings = exports.tabbyGetPaymentStatus = exports.tabbyCapturePayment = exports.tabbyCreateCheckout = exports.tamaraTestConnection = exports.tamaraSaveSettings = exports.tamaraAuthorizeOrder = exports.tamaraGetPaymentStatus = exports.tamaraCreateCheckout = exports.paypalGetOrderStatus = exports.paypalCaptureOrder = exports.paypalCreateOrder = exports.cjImageProxy = exports.cjSyncOrderStatuses = exports.onOrderUpdated = exports.onOrderCreated = exports.cjGetBalance = exports.cjCalculateFreight = exports.cjGetTracking = exports.cjListOrders = exports.cjConfirmOrder = exports.cjCreateOrder = exports.cjGetCategories = exports.cjGetProductInventory = exports.cjGetProductVariants = exports.cjGetProductDetail = exports.cjSearchProducts = exports.merchantSyncProductsApi = exports.merchantSyncProducts = exports.merchantSaveApiSettings = exports.merchantProductsFeed = exports.merchantProductsApi = exports.cjTestConnection = void 0;
 const functions = __importStar(require("firebase-functions"));
 const admin = __importStar(require("firebase-admin"));
 const google_auth_library_1 = require("google-auth-library");
@@ -42,6 +42,8 @@ const crypto_1 = require("crypto");
 const cj = __importStar(require("./cjClient"));
 const paypal = __importStar(require("./paypalClient"));
 const tamara = __importStar(require("./tamaraClient"));
+const emkanGateway = __importStar(require("./emkanGateway"));
+const emkanClient_1 = require("./emkanClient");
 const amazonScraper_1 = require("./amazonScraper");
 const emailService_1 = require("./emailService");
 const resendService_1 = require("./resendService");
@@ -192,18 +194,17 @@ async function validateOrderAmount(storeId, items, clientAmount) {
     let shippingCost = 0;
     try {
         const settingsDoc = await settingsRef(storeId, "store").get();
-        const shipping = (_d = settingsDoc.data()) === null || _d === void 0 ? void 0 : _d.shipping;
-        if (shipping) {
-            const threshold = Number((_e = shipping.freeShippingThreshold) !== null && _e !== void 0 ? _e : 0);
-            const defaultCost = Number((_f = shipping.defaultShippingCost) !== null && _f !== void 0 ? _f : 0);
-            const freeEnabled = shipping.enableFreeShipping !== false;
-            if (freeEnabled && threshold > 0 && subtotal >= threshold) {
-                shippingCost = 0;
-            }
-            else {
-                shippingCost = defaultCost;
-            }
-        }
+        // نفس القيم الافتراضية في Checkout.tsx، وإلا رُفض طلب متجر لم يحفظ
+        // إعدادات الشحن بعد بسبب اختلاف الإجمالي.
+        const shipping = ((_d = settingsDoc.data()) === null || _d === void 0 ? void 0 : _d.shipping) || {
+            freeShippingThreshold: 200,
+            defaultShippingCost: 25,
+            enableFreeShipping: true,
+        };
+        const threshold = Number((_e = shipping.freeShippingThreshold) !== null && _e !== void 0 ? _e : 0);
+        const defaultCost = Number((_f = shipping.defaultShippingCost) !== null && _f !== void 0 ? _f : 0);
+        const isFree = Boolean(shipping.enableFreeShipping) && subtotal >= threshold;
+        shippingCost = isFree ? 0 : defaultCost;
     }
     catch (e) {
         console.error("validateOrderAmount: failed to read shipping settings", e);
@@ -849,41 +850,41 @@ exports.cjGetBalance = functions.https.onCall(async (data, context) => {
         wrapError(error);
     }
 });
-// ==================== إرسال طلب تلقائي بعد الشراء ====================
-exports.onOrderCreated = functions.firestore
-    .document("stores/{storeId}/orders/{orderId}")
-    .onCreate(async (snap, context) => {
-    var _a, _b, _c, _d;
-    const order = snap.data();
-    const orderId = context.params.orderId;
-    const storeId = context.params.storeId;
-    // ===== 0. تخفيض المخزون داخل معاملة (بدلاً من العميل) =====
-    // يُنفَّذ على الخادم لأن قواعد Firestore تمنع العملاء من الكتابة على المنتجات.
+/** ينبّه صاحب المتجر بطلب إمكان: رابط يدوي مطلوب، أو دفع مكتمل عبر البوابة. */
+async function notifyOwnerOfEmkanOrder(storeId, orderId, order, orderRef, paid) {
+    var _a, _b;
     try {
-        const db = admin.firestore();
-        for (const item of order.items || []) {
-            const productId = item === null || item === void 0 ? void 0 : item.productId;
-            const quantity = Number(item === null || item === void 0 ? void 0 : item.quantity) || 0;
-            if (!productId || quantity <= 0)
-                continue;
-            const productRef = storeDoc(storeId, "products", productId);
-            await db.runTransaction(async (tx) => {
-                var _a, _b;
-                const productSnap = await tx.get(productRef);
-                if (!productSnap.exists)
-                    return;
-                const currentStock = Number((_b = (_a = productSnap.data()) === null || _a === void 0 ? void 0 : _a.stock) !== null && _b !== void 0 ? _b : 0);
-                const newStock = Math.max(0, currentStock - quantity);
-                tx.update(productRef, {
-                    stock: newStock,
-                    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-                });
+        const ownerResult = await (0, resendService_1.sendOwnerEmkanNotification)(storeId, {
+            id: orderId,
+            customer: order.customer || "عميل",
+            email: order.email || "",
+            phone: order.phone || "",
+            items: order.items || [],
+            total: order.total || 0,
+            subtotal: order.subtotal,
+            shippingCost: order.shippingCost,
+            paymentMethod: order.paymentMethod,
+            shippingAddress: order.shippingAddress || "",
+            createdAt: ((_b = (_a = order.createdAt) === null || _a === void 0 ? void 0 : _a.toDate) === null || _b === void 0 ? void 0 : _b.call(_a)) || new Date(),
+        }, paid);
+        if (ownerResult.success) {
+            console.log(`Emkan owner notification sent for order ${orderId}`);
+            await orderRef.update({
+                ownerNotified: true,
+                ownerNotifiedAt: admin.firestore.FieldValue.serverTimestamp(),
             });
         }
+        else if (!ownerResult.skipped) {
+            console.error(`Failed to send Emkan owner notification for ${orderId}:`, ownerResult.error);
+        }
     }
-    catch (stockError) {
-        console.error(`Error decrementing stock for order ${orderId}:`, stockError);
+    catch (ownerError) {
+        console.error(`Error sending Emkan owner notification for ${orderId}:`, ownerError);
     }
+}
+/** تأكيد العميل بالإيميل ثم تمرير منتجات CJ. لطلبات بوابة إمكان: بعد الدفع فقط. */
+async function fulfilOrder(storeId, orderId, order, orderRef) {
+    var _a, _b;
     // ===== 1. إرسال إيميل تأكيد الطلب للعميل =====
     try {
         const emailResult = await (0, emailService_1.sendOrderConfirmationEmail)(storeId, {
@@ -901,7 +902,7 @@ exports.onOrderCreated = functions.firestore
         });
         if (emailResult.success) {
             console.log(`Order confirmation email sent for order ${orderId}`);
-            await snap.ref.update({
+            await orderRef.update({
                 emailSent: true,
                 emailSentAt: admin.firestore.FieldValue.serverTimestamp(),
             });
@@ -912,37 +913,6 @@ exports.onOrderCreated = functions.firestore
     }
     catch (emailError) {
         console.error(`Error sending confirmation email for ${orderId}:`, emailError);
-    }
-    // ===== 1.b تنبيه صاحب المتجر عبر Resend لطلبات إمكان (بانتظار الدفع) =====
-    if (order.paymentMethod === "emkan") {
-        try {
-            const ownerResult = await (0, resendService_1.sendOwnerEmkanNotification)(storeId, {
-                id: orderId,
-                customer: order.customer || "عميل",
-                email: order.email || "",
-                phone: order.phone || "",
-                items: order.items || [],
-                total: order.total || 0,
-                subtotal: order.subtotal,
-                shippingCost: order.shippingCost,
-                paymentMethod: order.paymentMethod,
-                shippingAddress: order.shippingAddress || "",
-                createdAt: ((_d = (_c = order.createdAt) === null || _c === void 0 ? void 0 : _c.toDate) === null || _d === void 0 ? void 0 : _d.call(_c)) || new Date(),
-            });
-            if (ownerResult.success) {
-                console.log(`Emkan owner notification sent for order ${orderId}`);
-                await snap.ref.update({
-                    ownerNotified: true,
-                    ownerNotifiedAt: admin.firestore.FieldValue.serverTimestamp(),
-                });
-            }
-            else if (!ownerResult.skipped) {
-                console.error(`Failed to send Emkan owner notification for ${orderId}:`, ownerResult.error);
-            }
-        }
-        catch (ownerError) {
-            console.error(`Error sending Emkan owner notification for ${orderId}:`, ownerError);
-        }
     }
     // ===== 2. التحقق من إعدادات CJ وإرسال الطلب تلقائياً =====
     const settingsDoc = await settingsRef(storeId, "cjDropshipping").get();
@@ -984,7 +954,7 @@ exports.onOrderCreated = functions.firestore
         };
         const result = await cj.createCJOrder(storeId, cjOrderData);
         if (result.result && result.data) {
-            await snap.ref.update({
+            await orderRef.update({
                 isCJOrder: true,
                 cjOrderId: result.data.orderId || "",
                 cjOrderNum: result.data.orderNum || "",
@@ -1000,6 +970,53 @@ exports.onOrderCreated = functions.firestore
     catch (error) {
         console.error(`Error creating CJ order for ${orderId}:`, error);
     }
+}
+// ==================== إرسال طلب تلقائي بعد الشراء ====================
+exports.onOrderCreated = functions.firestore
+    .document("stores/{storeId}/orders/{orderId}")
+    .onCreate(async (snap, context) => {
+    const order = snap.data();
+    const orderId = context.params.orderId;
+    const storeId = context.params.storeId;
+    // بوابة إمكان: الحجز يُسترد إن فشل الدفع، والتأكيد وCJ ينتظران الدفع
+    // (انظر onOrderUpdated) لأن إمكان تمنع تنفيذ الطلب قبل COMPLETED.
+    if (order.paymentMethod === "emkan" &&
+        (await emkanGateway.isGatewayEnabled(storeId))) {
+        await emkanGateway.reserveStockForNewOrder(storeId, orderId, order);
+        return;
+    }
+    // ===== 0. تخفيض المخزون داخل معاملة (بدلاً من العميل) =====
+    // يُنفَّذ على الخادم لأن قواعد Firestore تمنع العملاء من الكتابة على المنتجات.
+    try {
+        const db = admin.firestore();
+        for (const item of order.items || []) {
+            const productId = item === null || item === void 0 ? void 0 : item.productId;
+            const quantity = Number(item === null || item === void 0 ? void 0 : item.quantity) || 0;
+            if (!productId || quantity <= 0)
+                continue;
+            const productRef = storeDoc(storeId, "products", productId);
+            await db.runTransaction(async (tx) => {
+                var _a, _b;
+                const productSnap = await tx.get(productRef);
+                if (!productSnap.exists)
+                    return;
+                const currentStock = Number((_b = (_a = productSnap.data()) === null || _a === void 0 ? void 0 : _a.stock) !== null && _b !== void 0 ? _b : 0);
+                const newStock = Math.max(0, currentStock - quantity);
+                tx.update(productRef, {
+                    stock: newStock,
+                    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+                });
+            });
+        }
+    }
+    catch (stockError) {
+        console.error(`Error decrementing stock for order ${orderId}:`, stockError);
+    }
+    // تنبيه صاحب المتجر لطلبات إمكان اليدوية (بانتظار إرسال رابط الدفع)
+    if (order.paymentMethod === "emkan") {
+        await notifyOwnerOfEmkanOrder(storeId, orderId, order, snap.ref, false);
+    }
+    await fulfilOrder(storeId, orderId, order, snap.ref);
 });
 // ==================== إرسال إيميل عند تحديث حالة الطلب ====================
 exports.onOrderUpdated = functions.firestore
@@ -1009,6 +1026,15 @@ exports.onOrderUpdated = functions.firestore
     const after = change.after.data();
     const orderId = context.params.orderId;
     const storeId = context.params.storeId;
+    // اكتمل الدفع عبر بوابة إمكان: الآن فقط نؤكد الطلب وننفّذه
+    if (after.paymentMethod === "emkan" &&
+        after.emkanGateway === true &&
+        before.paymentStatus !== "paid" &&
+        after.paymentStatus === "paid") {
+        const ref = change.after.ref;
+        await notifyOwnerOfEmkanOrder(storeId, orderId, after, ref, true);
+        await fulfilOrder(storeId, orderId, after, ref);
+    }
     // التحقق من تغيير الحالة
     if (before.status === after.status) {
         return; // لم تتغير الحالة
@@ -1683,6 +1709,132 @@ exports.tabbyTestConnection = functions.https.onCall(async (data, context) => {
     finally {
         // لا نترك مفاتيح اختبار في الحالة العامة (انظر tamaraTestConnection).
         tabby.clearApiKeys();
+    }
+});
+// ==================== Emkan BNPL ====================
+/** أخطاء إمكان تصل للواجهة برسالة عربية؛ التفاصيل في السجل فقط. */
+function throwEmkanError(context, error) {
+    if (error instanceof functions.https.HttpsError)
+        throw error;
+    console.error(`Emkan ${context} error:`, error);
+    throw new functions.https.HttpsError(error instanceof emkanClient_1.EmkanApiError ? "unavailable" : "internal", error instanceof emkanClient_1.EmkanApiError ? (0, emkanClient_1.describeEmkanError)(error) : "خطأ غير متوقع");
+}
+function requireOrderId(data) {
+    const orderId = data === null || data === void 0 ? void 0 : data.orderId;
+    if (typeof orderId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(orderId)) {
+        throw new functions.https.HttpsError("invalid-argument", "معرف الطلب مطلوب");
+    }
+    return orderId;
+}
+/** الموقع الذي تعيد إمكان العميل إليه بعد الدفع. */
+async function resolveReturnBaseUrl(storeId, origin) {
+    if (origin && /^http:\/\/localhost(:\d+)?$/.test(origin))
+        return origin;
+    const data = (await settingsRef(storeId, "store").get()).data() || {};
+    const configured = (data.store || data).baseUrl;
+    if (typeof configured === "string" && configured.trim()) {
+        return configured.trim().replace(/\/+$/, "");
+    }
+    // المتجر لم يضبط رابطه: نستخدم الموقع الذي جاء منه النداء.
+    if (origin && /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin))
+        return origin;
+    return (await getStoreIdentity(storeId)).baseUrl;
+}
+exports.emkanGetAvailability = functions.https.onCall(async (data) => emkanGateway.getAvailability(await requireStoreId(data)));
+exports.emkanCreateCheckout = functions.https.onCall(async (data, context) => {
+    if (!context.auth) {
+        throw new functions.https.HttpsError("unauthenticated", "يجب تسجيل الدخول لإتمام الدفع");
+    }
+    const storeId = await requireStoreId(data);
+    const orderId = requireOrderId(data);
+    try {
+        return await emkanGateway.startCheckout({
+            storeId,
+            orderId,
+            uid: context.auth.uid,
+            returnBaseUrl: await resolveReturnBaseUrl(storeId, context.rawRequest.headers.origin),
+            webhookBaseUrl: `https://us-central1-${process.env.GCLOUD_PROJECT}.cloudfunctions.net/emkanWebhook`,
+            validateAmount: (items, total) => validateOrderAmount(storeId, items, total),
+        });
+    }
+    catch (error) {
+        throwEmkanError("create checkout", error);
+    }
+});
+/** لصاحب الطلب أو أدمن المتجر. */
+exports.emkanGetPaymentStatus = functions.https.onCall(async (data, context) => {
+    var _a;
+    if (!context.auth) {
+        throw new functions.https.HttpsError("unauthenticated", "يجب تسجيل الدخول");
+    }
+    const storeId = await requireStoreId(data);
+    const orderId = requireOrderId(data);
+    const order = await storeDoc(storeId, "orders", orderId).get();
+    if (((_a = order.data()) === null || _a === void 0 ? void 0 : _a.userId) !== context.auth.uid) {
+        await verifyAdmin(context.auth, storeId);
+    }
+    try {
+        return await emkanGateway.getPaymentStatus(storeId, orderId);
+    }
+    catch (error) {
+        throwEmkanError("payment status", error);
+    }
+});
+/** إشعارات إمكان: /emkanWebhook/{storeId}/{orderId}/{ref} */
+exports.emkanWebhook = functions.https.onRequest(async (req, res) => {
+    if (req.method !== "POST") {
+        res.status(405).send("Method Not Allowed");
+        return;
+    }
+    try {
+        const status = await emkanGateway.handleNotification(req.path, req.body);
+        res.status(status).json({ received: status === 200 });
+    }
+    catch (error) {
+        // غير 200 ليعيد نظام إمكان الإرسال (3 محاولات).
+        console.error("Emkan webhook error:", error);
+        res.status(500).json({ received: false });
+    }
+});
+exports.emkanCancelPayment = functions.https.onCall(async (data, context) => {
+    const storeId = await requireStoreAdmin(data, context);
+    const orderId = requireOrderId(data);
+    try {
+        await emkanGateway.cancelPayment(storeId, orderId);
+        return { success: true };
+    }
+    catch (error) {
+        throwEmkanError("cancel", error);
+    }
+});
+exports.emkanGetRefundDetails = functions.https.onCall(async (data, context) => {
+    const storeId = await requireStoreAdmin(data, context);
+    const orderId = requireOrderId(data);
+    try {
+        return await emkanGateway.getRefundable(storeId, orderId);
+    }
+    catch (error) {
+        throwEmkanError("refund details", error);
+    }
+});
+exports.emkanRefundPayment = functions.https.onCall(async (data, context) => {
+    const storeId = await requireStoreAdmin(data, context);
+    const orderId = requireOrderId(data);
+    try {
+        return await emkanGateway.refundPayment(storeId, orderId, data.amount);
+    }
+    catch (error) {
+        throwEmkanError("refund", error);
+    }
+});
+exports.emkanGetSettings = functions.https.onCall(async (data, context) => emkanGateway.getAdminSettings(await requireStoreAdmin(data, context)));
+exports.emkanSaveSettings = functions.https.onCall(async (data, context) => {
+    const storeId = await requireStoreAdmin(data, context);
+    try {
+        return await emkanGateway.saveSettings(storeId, context.auth.uid, data);
+    }
+    catch (error) {
+        throwEmkanError("save settings", error);
     }
 });
 // Browser-like headers for scraping

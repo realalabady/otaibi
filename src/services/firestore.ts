@@ -122,7 +122,13 @@ export interface FirestoreOrder {
   shippingCost?: number;
   status: "pending" | "processing" | "shipped" | "delivered" | "cancelled";
   paymentMethod: string;
-  paymentStatus?: "pending" | "paid";
+  paymentStatus?: "pending" | "paid" | "failed" | "refunded";
+  // حقول بوابة إمكان - يكتبها الخادم فقط
+  emkanGateway?: boolean;
+  emkanOrderCode?: string;
+  emkanStatus?: string;
+  emkanDuplicateOrderCode?: string;
+  refundedAmount?: number;
   paypalOrderId?: string;
   paypalCaptureId?: string;
   paidAt?: Date;

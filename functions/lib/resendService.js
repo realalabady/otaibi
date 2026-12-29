@@ -58,7 +58,7 @@ const getStoreContact = async (storeId) => {
         return { storeName: "متجرنا", ownerEmail: "" };
     }
 };
-const buildTemplate = (order, storeName) => {
+const buildTemplate = (order, storeName, paid) => {
     const rows = order.items
         .map((item) => `
         <tr>
@@ -70,14 +70,16 @@ const buildTemplate = (order, storeName) => {
     return `
   <div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;max-width:600px;margin:0 auto;color:#222;">
     <div style="background:#6c5ce7;color:#fff;padding:20px;border-radius:12px 12px 0 0;">
-      <h2 style="margin:0;">طلب جديد عبر إمكان — بانتظار الدفع</h2>
+      <h2 style="margin:0;">${paid ? "طلب جديد مدفوع عبر إمكان" : "طلب جديد عبر إمكان — بانتظار الدفع"}</h2>
       <p style="margin:6px 0 0;">${storeName}</p>
     </div>
     <div style="border:1px solid #eee;border-top:none;padding:20px;border-radius:0 0 12px 12px;">
-      <p>وصل طلب جديد اختار فيه العميل الدفع عبر <strong>إمكان (تقسيط على 5 دفعات)</strong>.
-      يرجى التواصل مع العميل عبر واتساب وإرسال رابط الدفع.</p>
+      ${paid
+        ? `<p>أكمل العميل الدفع عبر <strong>بوابة إمكان</strong>، ويمكنك تجهيز الطلب الآن.</p>`
+        : `<p>وصل طلب جديد اختار فيه العميل الدفع عبر <strong>إمكان (تقسيط على 5 دفعات)</strong>.
+      يرجى التواصل مع العميل عبر واتساب وإرسال رابط الدفع.</p>`}
 
-      <h3 style="margin:20px 0 8px;">المبلغ المطلوب</h3>
+      <h3 style="margin:20px 0 8px;">${paid ? "المبلغ" : "المبلغ المطلوب"}</h3>
       <p style="font-size:22px;font-weight:bold;color:#6c5ce7;margin:0;">${formatPrice(order.total)}</p>
 
       <h3 style="margin:20px 0 8px;">بيانات العميل</h3>
@@ -111,7 +113,7 @@ const buildTemplate = (order, storeName) => {
     </div>
   </div>`;
 };
-const sendOwnerEmkanNotification = async (storeId, order) => {
+const sendOwnerEmkanNotification = async (storeId, order, paid = false) => {
     const apiKey = process.env.RESEND_API_KEY;
     const fromEmail = process.env.RESEND_FROM_EMAIL || "onboarding@resend.dev";
     if (!apiKey) {
@@ -131,8 +133,8 @@ const sendOwnerEmkanNotification = async (storeId, order) => {
         const { error } = await resend.emails.send({
             from: `${storeName} <${fromEmail}>`,
             to: ownerEmail,
-            subject: `طلب إمكان جديد بانتظار الدفع — ${formatPrice(order.total)}`,
-            html: buildTemplate(order, storeName),
+            subject: `طلب إمكان جديد ${paid ? "مدفوع" : "بانتظار الدفع"} — ${formatPrice(order.total)}`,
+            html: buildTemplate(order, storeName, paid),
         });
         if (error) {
             console.error("Resend owner notification error:", error);

@@ -20,6 +20,7 @@ import {
   deleteOrder,
 } from "../../services/firestore";
 import type { FirestoreOrder } from "../../services/firestore";
+import EmkanOrderPanel from "./EmkanOrderPanel";
 import "./Orders.css";
 
 type Order = FirestoreOrder;
@@ -128,7 +129,9 @@ const Orders: React.FC = () => {
         ? "الدفع عند الاستلام"
         : o.paymentMethod === "bank"
           ? "تحويل بنكي"
-          : "بطاقة",
+          : o.paymentMethod === "emkan"
+            ? "إمكان"
+            : "بطاقة",
       statusLabels[o.status] || o.status,
       formatDate(o.createdAt),
     ]);
@@ -308,7 +311,9 @@ const Orders: React.FC = () => {
                             ? "الدفع عند الاستلام"
                             : order.paymentMethod === "bank"
                               ? "تحويل بنكي"
-                              : "بطاقة ائتمان"}
+                              : order.paymentMethod === "emkan"
+                                ? "إمكان"
+                                : "بطاقة ائتمان"}
                         </td>
                         <td>
                           {order.paymentStatus === "paid" ? (
@@ -341,7 +346,11 @@ const Orders: React.FC = () => {
                               }}
                             >
                               <Clock size={14} />
-                              معلق
+                              {order.paymentStatus === "failed"
+                                ? "لم يُدفع"
+                                : order.paymentStatus === "refunded"
+                                  ? "مسترد"
+                                  : "معلق"}
                             </span>
                           )}
                         </td>
@@ -569,13 +578,15 @@ const Orders: React.FC = () => {
                         ? "الدفع عند الاستلام"
                         : selectedOrder.paymentMethod === "bank"
                           ? "تحويل بنكي"
-                          : "بطاقة ائتمان"}
+                          : selectedOrder.paymentMethod === "emkan"
+                            ? "إمكان"
+                            : "بطاقة ائتمان"}
                     </strong>
                   </div>
                   <div className="detail-row">
                     <span>حالة الدفع:</span>
                     <strong style={{ color: selectedOrder.paymentStatus === "paid" ? "#22c55e" : "#f59e0b" }}>
-                      {selectedOrder.paymentStatus === "paid" ? "✅ مدفوع" : selectedOrder.paymentMethod === "cash" ? "عند الاستلام" : "⏳ معلق"}
+                      {selectedOrder.paymentStatus === "paid" ? "✅ مدفوع" : selectedOrder.paymentStatus === "failed" ? "❌ لم يُدفع" : selectedOrder.paymentStatus === "refunded" ? "↩️ مسترد" : selectedOrder.paymentMethod === "cash" ? "عند الاستلام" : "⏳ معلق"}
                     </strong>
                   </div>
                   {selectedOrder.paypalOrderId && (
@@ -595,6 +606,15 @@ const Orders: React.FC = () => {
                     </div>
                   )}
                 </div>
+
+                {selectedOrder.emkanGateway && (
+                  <EmkanOrderPanel
+                    order={
+                      orders.find((o) => o.id === selectedOrder.id) ??
+                      selectedOrder
+                    }
+                  />
+                )}
 
                 <div className="detail-section">
                   <h4>تحديث الطلب</h4>

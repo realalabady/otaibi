@@ -26,7 +26,14 @@ import {
 } from "firebase/auth";
 import { auth } from "../../config/firebase";
 import type { StoreSettings } from "../../services/firestore";
+import EmkanSettingsPanel from "./EmkanSettingsPanel";
 import "./Settings.css";
+
+const EMKAN_METHOD = {
+  id: "emkan",
+  name: "إمكان - قسّمها على 5",
+  enabled: true,
+};
 
 const Settings: React.FC = () => {
   const { user } = useStore();
@@ -63,6 +70,7 @@ const Settings: React.FC = () => {
     { id: "card", name: "بطاقة ائتمان (PayPal)", enabled: true },
     { id: "tamara", name: "تمارا - قسّمها على 3", enabled: true },
     { id: "tabby", name: "تابي - قسّمها على 4", enabled: true },
+    EMKAN_METHOD,
   ]);
 
   const [tamaraSettings, setTamaraSettings] = useState({
@@ -106,8 +114,15 @@ const Settings: React.FC = () => {
           if (settings.shipping) setShippingSettings(settings.shipping);
           if (settings.notifications)
             setNotificationSettings(settings.notifications);
-          if (settings.payment?.methods)
-            setPaymentMethods(settings.payment.methods);
+          if (settings.payment?.methods) {
+            const { methods } = settings.payment;
+            // متاجر حفظت إعداداتها قبل إضافة إمكان: الواجهة تعرضها مفعّلة
+            setPaymentMethods(
+              methods.some((m) => m.id === EMKAN_METHOD.id)
+                ? methods
+                : [...methods, EMKAN_METHOD],
+            );
+          }
         }
         // Email SMTP settings live in a separate admin-only doc.
         const email = await getEmailSettings();
@@ -590,6 +605,7 @@ const Settings: React.FC = () => {
                           {method.id === "bank" && "تحويل مباشر للحساب البنكي"}
                           {method.id === "card" && "Visa, Mastercard, Mada"}
                           {method.id === "tamara" && "اشترِ الآن وادفع لاحقاً"}
+                          {method.id === "emkan" && "تقسيط عبر إمكان"}
                         </span>
                       </div>
                       <label className="toggle">
@@ -604,6 +620,8 @@ const Settings: React.FC = () => {
                     </div>
                   ))}
                 </div>
+
+                <EmkanSettingsPanel />
 
                 {/* Tamara Settings */}
                 <div className="tamara-settings">

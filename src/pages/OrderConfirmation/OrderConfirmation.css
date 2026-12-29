@@ -101,3 +101,20 @@
   flex-wrap: wrap;
   margin-top: 16px;
 }
+
+.confirmation-icon.waiting {
+  color: #b45309;
+}
+
+.confirmation-icon.failed {
+  color: #dc2626;
+}
+
+.confirmation-pay {
+  margin-bottom: 8px;
+}
+
+.confirmation-pay p {
+  color: #dc2626;
+  margin-bottom: 12px;
+}

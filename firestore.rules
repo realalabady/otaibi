@@ -63,7 +63,10 @@ service cloud.firestore {
           && request.resource.data.userId == request.auth.uid
           && request.resource.data.total is number
           && request.resource.data.total >= 0
-          && request.resource.data.items is list;
+          && request.resource.data.items is list
+          // طلب إمكان لا يُنشأ "مدفوعاً": الدفع يكتبه الخادم بعد تأكيد إمكان.
+          && (request.resource.data.get('paymentMethod', '') != 'emkan'
+              || request.resource.data.get('paymentStatus', 'pending') == 'pending');
         allow update: if isStoreAdmin(storeId);
         allow delete: if isStoreAdmin(storeId);
       }

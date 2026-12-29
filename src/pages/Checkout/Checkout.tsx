@@ -13,6 +13,12 @@ import {
 } from "lucide-react";
 import { useStore } from "../../store/useStore";
 import { addOrder, getSettings } from "../../services/firestore";
+import {
+  createEmkanCheckout,
+  emkanErrorMessage,
+  getEmkanAvailability,
+  type EmkanAvailability,
+} from "../../services/emkan";
 import Header from "../../components/Header/Header";
 import Footer from "../../components/Footer/Footer";
 import { useToast } from "../../components/Toast/Toast";
@@ -70,6 +76,16 @@ const Checkout: React.FC = () => {
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [emkan, setEmkan] = useState<EmkanAvailability>({ enabled: false });
+
+  // هل يدفع العميل عبر بوابة إمكان مباشرة أم بالطريقة اليدوية؟
+  useEffect(() => {
+    getEmkanAvailability()
+      .then(setEmkan)
+      .catch((error) =>
+        console.error("Error checking Emkan availability:", error),
+      );
+  }, []);
 
   // يجب تسجيل الدخول قبل الوصول للدفع
   useEffect(() => {
@@ -150,6 +166,16 @@ const Checkout: React.FC = () => {
       : shippingSettings.defaultShippingCost;
   const total = subtotal + shipping;
 
+  // سبب تعذّر الدفع عبر بوابة إمكان لهذه السلة، إن وُجد
+  const emkanUnavailable = !emkan.enabled
+    ? null
+    : !emkan.active
+      ? "غير متاح حالياً"
+      : total < emkan.minAmount || total > emkan.maxAmount
+        ? `متاح للطلبات من ${formatPrice(emkan.minAmount)} إلى ${formatPrice(emkan.maxAmount)}`
+        : null;
+  const emkanInstallments = emkan.enabled ? emkan.installments : 5;
+
   const validateStep1 = () => {
     const newErrors: Record<string, string> = {};
 
@@ -174,6 +200,11 @@ const Checkout: React.FC = () => {
   const handleSubmitOrder = async () => {
     if (!user) {
       navigate("/login?redirect=/checkout");
+      return;
+    }
+
+    if (formData.paymentMethod === "emkan" && emkanUnavailable) {
+      showToast(`إمكان: ${emkanUnavailable}`, "error");
       return;
     }
 
@@ -220,7 +251,7 @@ const Checkout: React.FC = () => {
         shippingCost: shipping,
         status: "pending" as const,
         paymentMethod: formData.paymentMethod,
-        // إمكان: الطلب معلّق حتى يدفع العميل عبر الرابط الذي يرسله المتجر.
+        // إمكان: الطلب معلّق حتى يؤكد الخادم الدفع (أو يرسل المتجر رابطاً يدوياً).
         ...(isEmkan ? { paymentStatus: "pending" as const } : {}),
         shippingAddress: `${formData.city}، ${formData.district}، ${formData.street}${formData.building ? `، مبنى ${formData.building}` : ""}${formData.nationalAddress ? `، العنوان الوطني: ${formData.nationalAddress}` : ""}`,
 
@@ -243,6 +274,22 @@ const Checkout: React.FC = () => {
       const newOrderId = await addOrder(orderData);
 
       setOrderPlaced(true);
+
+      if (isEmkan && emkan.enabled) {
+        try {
+          const checkout = await createEmkanCheckout(newOrderId);
+          if (checkout.status === "redirect") {
+            clearCart();
+            window.location.assign(checkout.paymentUrl);
+            return;
+          }
+        } catch (error) {
+          // الطلب محفوظ؛ صفحة التأكيد تتيح إعادة محاولة الدفع.
+          console.error("Error starting Emkan checkout:", error);
+          showToast(emkanErrorMessage(error), "error");
+        }
+      }
+
       clearCart();
       setStep(3);
       navigate(`/order-confirmation/${newOrderId}`, { replace: true });
@@ -494,6 +541,9 @@ const Checkout: React.FC = () => {
                                 name="paymentMethod"
                                 value={method.id}
                                 checked={formData.paymentMethod === method.id}
+                                disabled={
+                                  method.id === "emkan" && !!emkanUnavailable
+                                }
                                 onChange={(e) =>
                                   setFormData({
                                     ...formData,
@@ -517,7 +567,8 @@ const Checkout: React.FC = () => {
                                   )}
                                   {method.id === "emkan" && (
                                     <span>
-                                      قسّم فاتورتك على 5 دفعات عبر إمكان
+                                      {emkanUnavailable ??
+                                        `قسّم فاتورتك على ${emkanInstallments} دفعات عبر إمكان`}
                                     </span>
                                   )}
                                 </div>
@@ -549,27 +600,26 @@ const Checkout: React.FC = () => {
                       {formData.paymentMethod === "emkan" && (
                         <div className="emkan-details">
                           <div className="emkan-info">
-                            <h4>قسّمها على 5 دفعات مع إمكان</h4>
+                            <h4>
+                              قسّمها على {emkanInstallments} دفعات مع إمكان
+                            </h4>
                             <div className="emkan-installments">
-                              {[
-                                "الدفعة 1",
-                                "الدفعة 2",
-                                "الدفعة 3",
-                                "الدفعة 4",
-                                "الدفعة 5",
-                              ].map((label) => (
+                              {Array.from(
+                                { length: emkanInstallments },
+                                (_, i) => `الدفعة ${i + 1}`,
+                              ).map((label) => (
                                 <div className="installment" key={label}>
                                   <span className="label">{label}</span>
                                   <span className="amount">
-                                    {formatPrice(total / 5)}
+                                    {formatPrice(total / emkanInstallments)}
                                   </span>
                                 </div>
                               ))}
                             </div>
                             <p className="emkan-note">
-                              عند تأكيد الطلب سيُسجَّل كطلب قيد الانتظار،
-                              وسيتواصل معك المتجر عبر واتساب لإرسال رابط الدفع
-                              حتى تكمل التقسيط على 5 دفعات عبر إمكان.
+                              {emkan.enabled
+                                ? "ستنتقل إلى صفحة إمكان الآمنة لإكمال الدفع. المبالغ تقديرية، والخطة النهائية والدفعة الأولى تحددها إمكان."
+                                : "عند تأكيد الطلب سيُسجَّل كطلب قيد الانتظار، وسيتواصل معك المتجر عبر واتساب لإرسال رابط الدفع حتى تكمل التقسيط على 5 دفعات عبر إمكان."}
                             </p>
                           </div>
                         </div>
@@ -596,6 +646,8 @@ const Checkout: React.FC = () => {
                           <Loader className="spinner" size={18} />
                           جاري إرسال الطلب...
                         </>
+                      ) : formData.paymentMethod === "emkan" && emkan.enabled ? (
+                        `المتابعة للدفع عبر إمكان - ${formatPrice(total)}`
                       ) : formData.paymentMethod === "emkan" ? (
                         `تأكيد الطلب (قيد الانتظار) - ${formatPrice(total)}`
                       ) : (

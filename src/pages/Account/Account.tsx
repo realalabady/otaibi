@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import {
   User,
   MapPin,
@@ -439,6 +439,22 @@ const Account: React.FC<AccountProps> = ({ initialTab }) => {
                                 </span>
                               </div>
                               <div className="order-badges">
+                                {order.emkanGateway &&
+                                  order.status !== "cancelled" &&
+                                  (order.paymentStatus === "pending" ||
+                                    order.paymentStatus === "failed") && (
+                                    <Link
+                                      to={`/order-confirmation/${order.id}`}
+                                      className="status-badge"
+                                      style={{
+                                        background: "#fef3c7",
+                                        color: "#92400e",
+                                        marginLeft: "8px",
+                                      }}
+                                    >
+                                      إكمال الدفع
+                                    </Link>
+                                  )}
                                 {order.paymentStatus === "paid" && (
                                   <span
                                     className="status-badge"

@@ -386,3 +386,17 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Emkan Settings */
+.emkan-settings h3 {
+  color: var(--primary);
+}
+
+.emkan-settings .checkbox-label {
+  margin-top: 1rem;
+}
+
+.emkan-settings .emkan-error-text {
+  margin-top: 1rem;
+  color: #dc2626;
+}
