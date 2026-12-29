@@ -10,6 +10,7 @@ import {
   Phone,
 } from "lucide-react";
 import { useStore } from "../../store/useStore";
+import PayLaterBanner from "../PayLaterBanner/PayLaterBanner";
 import "./Header.css";
 
 const navLinks = [
@@ -70,6 +71,8 @@ const Header: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <PayLaterBanner />
 
       {/* Main Header */}
       <div className="header-main">
