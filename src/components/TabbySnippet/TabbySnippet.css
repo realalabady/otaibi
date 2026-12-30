@@ -1,0 +1,20 @@
+.tabby-snippet {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-block: 16px;
+}
+
+.tabby-snippet:empty,
+.tabby-snippet > div:empty {
+  display: none;
+}
+
+.tabby-snippet-fallback {
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.tabby-snippet-fallback a {
+  text-decoration: underline;
+}

@@ -100,7 +100,7 @@ const getOrderConfirmationTemplate = (order, branding) => {
         : order.paymentMethod === "bank"
             ? "تحويل بنكي"
             : order.paymentMethod === "tabby"
-                ? "تابي - تقسيط"
+                ? "ادفع لاحقًا مع تابي"
                 : order.paymentMethod === "tamara"
                     ? "تمارا - تقسيط"
                     : "بطاقة ائتمان";

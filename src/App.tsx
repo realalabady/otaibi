@@ -9,6 +9,7 @@ import {
   subscribeToProducts,
   subscribeToSettings,
 } from "./services/firestore";
+import { useTabbyCartSync } from "./services/tabby";
 import { useStore } from "./store/useStore";
 
 // Layouts (loaded immediately - small components)
@@ -87,7 +88,8 @@ const StoreLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 );
 
 const App: React.FC = () => {
-  const { setUser, setProducts, setStoreInfo } = useStore();
+  const { setUser, setProducts, setStoreInfo, setTabbyPublic } = useStore();
+  useTabbyCartSync();
   const [loading, setLoading] = useState(true);
 
   // الاشتراك المركزي في المنتجات وإعدادات المتجر
@@ -97,12 +99,16 @@ const App: React.FC = () => {
     );
     const unsubSettings = subscribeToSettings((settings) => {
       if (settings?.store) setStoreInfo(settings.store);
+      const tabbyHidden = settings?.payment?.methods?.some(
+        (m) => m.id === "tabby" && !m.enabled,
+      );
+      setTabbyPublic((!tabbyHidden && settings?.tabbyPublic) || null);
     });
     return () => {
       unsubProducts();
       unsubSettings();
     };
-  }, [setProducts, setStoreInfo]);
+  }, [setProducts, setStoreInfo, setTabbyPublic]);
 
   // الحفاظ على جلسة المستخدم عند تحديث الصفحة
   useEffect(() => {

@@ -129,6 +129,9 @@ export interface FirestoreOrder {
   emkanStatus?: string;
   emkanDuplicateOrderCode?: string;
   refundedAmount?: number;
+  // حقول تابي - يكتبها الخادم فقط
+  tabbyPaymentId?: string;
+  tabbyStatus?: string;
   paypalOrderId?: string;
   paypalCaptureId?: string;
   paidAt?: Date;
@@ -409,6 +412,8 @@ export interface StoreSettings {
   payment?: {
     methods: { id: string; name: string; enabled: boolean }[];
   };
+  /** يكتبه الخادم عند تفعيل تابي؛ لسكربتات العرض فقط. */
+  tabbyPublic?: { publicKey: string; merchantCode: string };
   updatedAt?: Date;
 }
 

@@ -79,6 +79,7 @@
 }
 
 .checkout-form {
+  min-width: 0; /* لا تتمدد الصفحة بعرض بطاقة تابي */
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
@@ -391,106 +392,38 @@
   width: auto;
 }
 
-/* Tabby Payment */
-.tabby-details {
-  margin-top: 1.5rem;
-  padding: 1.5rem;
-  background: var(--bg);
-  border-radius: 16px;
-  border: 2px solid #1dd1a1;
-  box-shadow: var(--shadow-sm);
-}
-
-.tabby-info {
-  text-align: center;
-}
-
-.tabby-brand {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-}
-
-.tabby-logo {
-  height: 50px;
+/* Tabby */
+.option-content .tabby-method-logo {
+  flex-shrink: 0;
   width: auto;
+  height: 28px;
+}
+
+.payment-option.unavailable {
+  cursor: not-allowed;
+}
+
+.payment-option.unavailable .tabby-method-logo {
+  opacity: 0.5;
+}
+
+.checkout-alert {
   margin-bottom: 1rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid #b45309;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #7c2d12;
+  line-height: 1.7;
 }
 
-.tabby-details h4 {
-  margin-bottom: 1rem;
-  color: #2d3436;
-  font-size: 1.15rem;
-  font-weight: 600;
-}
-
-.tabby-installments {
-  display: flex;
-  justify-content: center;
-  gap: 0.75rem;
-  margin: 1.5rem 0;
-  flex-wrap: wrap;
-}
-
-.tabby-installments .installment {
+.tabby-return {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 0.75rem 1rem;
-  background: white;
-  border-radius: 12px;
-  min-width: 85px;
-  box-shadow: 0 3px 10px rgba(29, 209, 161, 0.12);
-  border: 1px solid rgba(29, 209, 161, 0.2);
-  transition: all 0.3s ease;
-}
-
-.tabby-installments .installment:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 5px 15px rgba(29, 209, 161, 0.2);
-}
-
-.tabby-installments .label {
-  font-size: 0.75rem;
-  color: #636e72;
-  margin-bottom: 0.3rem;
-  font-weight: 500;
-}
-
-.tabby-installments .amount {
-  font-size: 1rem;
-  font-weight: 700;
-  color: #1dd1a1;
-}
-
-.tabby-note {
-  font-size: 0.85rem;
-  color: #636e72;
-  margin-bottom: 1rem;
-  padding: 0.5rem 1rem;
-  background: rgba(29, 209, 161, 0.08);
-  border-radius: 8px;
-  display: inline-block;
-}
-
-.btn-tabby {
-  width: 100%;
-  padding: 1rem 1.5rem;
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: #fff;
-  background: var(--accent-green);
-  border: none;
-  border-radius: 12px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 15px rgba(29, 209, 161, 0.3);
+  gap: 1rem;
+  padding: 4rem 1rem;
+  text-align: center;
 }
 
 .btn-tabby:hover:not(:disabled) {
@@ -895,5 +828,26 @@
 
   .order-success p {
     font-size: 0.95rem;
+  }
+}
+
+/* بطاقة تابي الرسمية تحتاج نحو 270px: لا نهدر عرض الجوال في حواشٍ متداخلة */
+@media (max-width: 480px) {
+  .checkout-page .checkout-form {
+    padding-inline: 0;
+  }
+
+  .checkout-page .form-body {
+    padding: 1rem;
+  }
+
+  .checkout-page .option-content {
+    gap: 0.75rem;
+  }
+
+  .checkout-page .payment-options .tabby-snippet {
+    width: auto;
+    max-width: none;
+    margin-inline: -1rem;
   }
 }

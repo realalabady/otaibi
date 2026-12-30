@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useStore } from "../../store/useStore";
 import ProductCard from "../../components/ProductCard/ProductCard";
+import TabbySnippet from "../../components/TabbySnippet/TabbySnippet";
 import "./ProductDetail.css";
 
 // تحويل HTML إلى نص عادي
@@ -254,6 +255,12 @@ const ProductDetail: React.FC = () => {
                 </>
               )}
             </div>
+
+            <TabbySnippet
+              kind="promo"
+              source="product"
+              price={product.price * quantity}
+            />
 
             {/* Stock Status */}
             <div

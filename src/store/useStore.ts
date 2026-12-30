@@ -20,6 +20,12 @@ export const DEFAULT_STORE_INFO: StoreInfo = {
   language: "ar",
 };
 
+/** إعدادات تابي العامة (بلا مفتاح سري). null = تابي غير مفعّلة. */
+export interface TabbyPublicConfig {
+  publicKey: string;
+  merchantCode: string;
+}
+
 interface StoreState {
   // Cart (يبقى محلي لأنه خاص بالمستخدم الحالي)
   cart: CartItem[];
@@ -42,6 +48,8 @@ interface StoreState {
   // Store info / branding (من Firestore settings/store)
   storeInfo: StoreInfo;
   setStoreInfo: (info: Partial<StoreInfo>) => void;
+  tabbyPublic: TabbyPublicConfig | null;
+  setTabbyPublic: (config: TabbyPublicConfig | null) => void;
 
   // Wishlist (المفضلة)
   wishlist: string[];
@@ -154,6 +162,8 @@ export const useStore = create<StoreState>()(
       storeInfo: DEFAULT_STORE_INFO,
       setStoreInfo: (info) =>
         set((state) => ({ storeInfo: { ...state.storeInfo, ...info } })),
+      tabbyPublic: null,
+      setTabbyPublic: (config) => set({ tabbyPublic: config }),
 
       // Wishlist
       wishlist: [],

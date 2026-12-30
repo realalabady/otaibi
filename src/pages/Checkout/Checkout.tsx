@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import React, { useState, useEffect, useRef } from "react";
+import { useLocation, useNavigate, Link } from "react-router-dom";
 import {
   MapPin,
   CreditCard,
@@ -19,9 +19,26 @@ import {
   getEmkanAvailability,
   type EmkanAvailability,
 } from "../../services/emkan";
+import {
+  createTabbyCheckout,
+  saveTabbyCart,
+  TABBY_METHOD_NAME,
+  TABBY_REJECTED,
+  tabbyErrorMessage,
+} from "../../services/tabby";
+import tabbyLogo from "../../assets/payments/tabby.svg";
+import TabbySnippet from "../../components/TabbySnippet/TabbySnippet";
 import Header from "../../components/Header/Header";
 import Footer from "../../components/Footer/Footer";
 import { useToast } from "../../components/Toast/Toast";
+import {
+  clearDraft,
+  loadDraft,
+  saveDraft,
+  type CheckoutForm as CheckoutFormData,
+} from "./checkoutDraft";
+import TabbyReturn from "./TabbyReturn";
+import { useTabbyPrescore } from "./useTabbyPrescore";
 import "./Checkout.css";
 
 interface ShippingSettings {
@@ -37,7 +54,8 @@ interface PaymentMethod {
   enabled: boolean;
 }
 
-// طرق الدفع المسموح بها للعميل. تمارا/تابي/باي بال أُخفيت من واجهة العميل.
+// طرق الدفع المسموح بها للعميل. تمارا/باي بال أُخفيت من واجهة العميل.
+// تابي ليست هنا: تظهر فقط عندما يفعّلها الخادم (tabbyPublic) وباسمها المعتمد.
 const ALLOWED_METHOD_IDS = ["cash", "bank", "emkan"] as const;
 
 const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
@@ -46,12 +64,22 @@ const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
   { id: "emkan", name: "إمكان - قسّمها على 5", enabled: true },
 ];
 
-const Checkout: React.FC = () => {
+const CheckoutForm: React.FC = () => {
   const navigate = useNavigate();
-  const { cart, user, clearCart, getCartTotal, storeInfo } = useStore();
+  const location = useLocation();
+  const returnMessage: string =
+    (location.state as { tabbyMessage?: string } | null)?.tabbyMessage ?? "";
+  const loginUrl = `/login?redirect=${encodeURIComponent(location.pathname + location.search)}`;
+  const { cart, user, clearCart, getCartTotal, storeInfo, tabbyPublic } =
+    useStore();
+  // عائد من تابي أو من زر الرجوع: نستعيد ما كتبه العميل
+  const [draft] = useState(() => loadDraft(user?.id));
   const { showToast } = useToast();
   const [loading, setLoading] = useState(false);
-  const [step, setStep] = useState(1);
+  // يسبق إعادة الرسم التي تعطّل الزر: نقرة واحدة = جلسة تابي واحدة
+  const tabbyStarting = useRef(false);
+  const [step, setStep] = useState(draft && returnMessage ? 2 : 1);
+  const [tabbyMessage, setTabbyMessage] = useState(returnMessage);
   const [orderPlaced, setOrderPlaced] = useState(false);
   const [shippingSettings, setShippingSettings] = useState<ShippingSettings>({
     freeShippingThreshold: 200,
@@ -63,7 +91,7 @@ const Checkout: React.FC = () => {
     DEFAULT_PAYMENT_METHODS
   );
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<CheckoutFormData>(draft ?? {
     fullName: "",
     phone: "",
     city: "",
@@ -90,9 +118,20 @@ const Checkout: React.FC = () => {
   // يجب تسجيل الدخول قبل الوصول للدفع
   useEffect(() => {
     if (!user) {
-      navigate("/login?redirect=/checkout", { replace: true });
+      navigate(loginUrl, { replace: true });
     }
-  }, [user, navigate]);
+  }, [user, navigate, loginUrl]);
+
+  // الرجوع من صفحة تابي قد يعيد الصفحة من الذاكرة والزر ما زال معطلاً
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      tabbyStarting.current = false;
+      setLoading(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   // جلب الإعدادات من Firestore
   useEffect(() => {
@@ -130,7 +169,7 @@ const Checkout: React.FC = () => {
 
   // تعبئة بيانات المستخدم
   useEffect(() => {
-    if (user) {
+    if (user && !draft) {
       setFormData((prev) => ({
         ...prev,
         fullName: user.name || "",
@@ -142,7 +181,7 @@ const Checkout: React.FC = () => {
         nationalAddress: user.addresses?.[0]?.nationalAddress || "",
       }));
     }
-  }, [user]);
+  }, [user, draft]);
 
   // التحقق من السلة (فقط للمستخدم المسجّل؛ غير المسجّل يُوجَّه لتسجيل الدخول أولاً)
   useEffect(() => {
@@ -176,6 +215,23 @@ const Checkout: React.FC = () => {
         : null;
   const emkanInstallments = emkan.enabled ? emkan.installments : 5;
 
+  const tabbyRejected = useTabbyPrescore(
+    step === 2 && !!user && !!tabbyPublic,
+    formData.phone,
+    total,
+  );
+  const methods = [
+    ...paymentMethods.filter((m) => m.enabled),
+    ...(tabbyPublic
+      ? [{ id: "tabby", name: TABBY_METHOD_NAME, enabled: true }]
+      : []),
+  ];
+  // طريقة لم تعد متاحة لا تبقى مختارة
+  const paymentMethod =
+    formData.paymentMethod === "tabby" && (!tabbyPublic || tabbyRejected)
+      ? ""
+      : formData.paymentMethod;
+
   const validateStep1 = () => {
     const newErrors: Record<string, string> = {};
 
@@ -197,9 +253,48 @@ const Checkout: React.FC = () => {
     }
   };
 
+  // تابي: لا يُنشأ الطلب إلا بعد تأكيد الدفع على الخادم، والسلة تبقى حتى ذلك الحين.
+  const startTabby = async (userId: string) => {
+    if (tabbyStarting.current) return;
+    // تابي تشترط رمزاً بريدياً، ونرسل العنوان الوطني
+    if (!formData.nationalAddress.trim()) {
+      setErrors({ nationalAddress: "العنوان الوطني مطلوب للدفع مع تابي" });
+      setStep(1);
+      return;
+    }
+    tabbyStarting.current = true;
+    setTabbyMessage("");
+    setLoading(true);
+    try {
+      saveDraft(userId, formData);
+      await saveTabbyCart(cart);
+      const checkout = await createTabbyCheckout({
+        address: formData,
+        notes: formData.notes,
+        displayedTotal: total,
+      });
+      if (checkout.status === "redirect") {
+        // الزر يبقى معطلاً حتى تغادر الصفحة
+        window.location.assign(checkout.url);
+        return;
+      }
+      setTabbyMessage(TABBY_REJECTED[checkout.reason]);
+    } catch (error) {
+      console.error("Error starting Tabby checkout:", error);
+      setTabbyMessage(tabbyErrorMessage(error));
+    }
+    tabbyStarting.current = false;
+    setLoading(false);
+  };
+
   const handleSubmitOrder = async () => {
     if (!user) {
-      navigate("/login?redirect=/checkout");
+      navigate(loginUrl);
+      return;
+    }
+
+    if (paymentMethod === "tabby") {
+      await startTabby(user.id);
       return;
     }
 
@@ -291,6 +386,7 @@ const Checkout: React.FC = () => {
       }
 
       clearCart();
+      clearDraft(user.id);
       setStep(3);
       navigate(`/order-confirmation/${newOrderId}`, { replace: true });
     } catch (error) {
@@ -313,7 +409,7 @@ const Checkout: React.FC = () => {
               <h2>يجب تسجيل الدخول أولاً</h2>
               <p>قم بتسجيل الدخول لإتمام عملية الشراء</p>
               <Link
-                to="/login?redirect=/checkout"
+                to={loginUrl}
                 className="btn btn-primary btn-lg"
               >
                 تسجيل الدخول
@@ -480,10 +576,15 @@ const Checkout: React.FC = () => {
                         </div>
                       </div>
                       <div className="form-group">
-                        <label>العنوان الوطني (اختياري)</label>
+                        <label htmlFor="national-address">
+                          العنوان الوطني{" "}
+                          {tabbyPublic ? "(مطلوب للدفع مع تابي)" : "(اختياري)"}
+                        </label>
                         <input
                           type="text"
+                          id="national-address"
                           value={formData.nationalAddress}
+                          className={errors.nationalAddress ? "error" : ""}
                           onChange={(e) =>
                             setFormData({
                               ...formData,
@@ -492,6 +593,11 @@ const Checkout: React.FC = () => {
                           }
                           placeholder="مثال: RRRD2929"
                         />
+                        {errors.nationalAddress && (
+                          <span className="error-text">
+                            {errors.nationalAddress}
+                          </span>
+                        )}
                       </div>
                       <div className="form-group">
                         <label>ملاحظات إضافية (اختياري)</label>
@@ -531,25 +637,35 @@ const Checkout: React.FC = () => {
                       <h2>طريقة الدفع</h2>
                     </div>
                     <div className="form-body">
+                      {tabbyMessage && (
+                        <p className="checkout-alert" role="alert">
+                          {tabbyMessage}
+                        </p>
+                      )}
                       <div className="payment-options">
-                        {paymentMethods
-                          .filter((m) => m.enabled)
-                          .map((method) => (
-                            <label key={method.id} className="payment-option">
+                        {methods.map((method) => (
+                          <React.Fragment key={method.id}>
+                            <label
+                              className={`payment-option ${method.id === "tabby" && tabbyRejected ? "unavailable" : ""}`}
+                            >
                               <input
                                 type="radio"
                                 name="paymentMethod"
                                 value={method.id}
-                                checked={formData.paymentMethod === method.id}
+                                checked={paymentMethod === method.id}
                                 disabled={
-                                  method.id === "emkan" && !!emkanUnavailable
+                                  loading ||
+                                  (method.id === "emkan" &&
+                                    !!emkanUnavailable) ||
+                                  (method.id === "tabby" && tabbyRejected)
                                 }
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  setTabbyMessage("");
                                   setFormData({
                                     ...formData,
                                     paymentMethod: e.target.value,
-                                  })
-                                }
+                                  });
+                                }}
                               />
                               <div className="option-content">
                                 {method.id === "cash" && <Truck size={24} />}
@@ -557,6 +673,13 @@ const Checkout: React.FC = () => {
                                   <CreditCard size={24} />
                                 )}
                                 {method.id === "emkan" && <Clock size={24} />}
+                                {method.id === "tabby" && (
+                                  <img
+                                    src={tabbyLogo}
+                                    alt=""
+                                    className="tabby-method-logo"
+                                  />
+                                )}
                                 <div>
                                   <strong>{method.name}</strong>
                                   {method.id === "cash" && (
@@ -571,10 +694,18 @@ const Checkout: React.FC = () => {
                                         `قسّم فاتورتك على ${emkanInstallments} دفعات عبر إمكان`}
                                     </span>
                                   )}
+                                  {method.id === "tabby" && tabbyRejected && (
+                                    <span>{TABBY_REJECTED.not_available}</span>
+                                  )}
                                 </div>
                               </div>
                             </label>
-                          ))}
+                            {method.id === "tabby" &&
+                              paymentMethod === "tabby" && (
+                                <TabbySnippet kind="card" price={total} />
+                              )}
+                          </React.Fragment>
+                        ))}
                       </div>
 
                       {formData.paymentMethod === "bank" && (
@@ -639,12 +770,14 @@ const Checkout: React.FC = () => {
                     <button
                       className="btn btn-primary"
                       onClick={handleSubmitOrder}
-                      disabled={loading}
+                      disabled={loading || !paymentMethod}
                     >
                       {loading ? (
                         <>
                           <Loader className="spinner" size={18} />
-                          جاري إرسال الطلب...
+                          {paymentMethod === "tabby"
+                            ? "جاري التحويل..."
+                            : "جاري إرسال الطلب..."}
                         </>
                       ) : formData.paymentMethod === "emkan" && emkan.enabled ? (
                         `المتابعة للدفع عبر إمكان - ${formatPrice(total)}`
@@ -733,6 +866,20 @@ const Checkout: React.FC = () => {
       </div>
       <Footer />
     </>
+  );
+};
+
+const Checkout: React.FC = () => {
+  const { search } = useLocation();
+  const userId = useStore((s) => s.user?.id);
+  const params = new URLSearchParams(search);
+  const result = params.get("tabby");
+  const orderId = params.get("order_ref");
+  // قبل تسجيل الدخول يتولى النموذج التوجيه لصفحة الدخول مع حفظ الرابط كاملاً
+  return userId && result && orderId ? (
+    <TabbyReturn result={result} orderId={orderId} userId={userId} />
+  ) : (
+    <CheckoutForm />
   );
 };
 

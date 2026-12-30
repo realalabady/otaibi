@@ -127,7 +127,7 @@
   text-align: center;
 }
 
-/* Six equal columns: always one line, chips shrink with the screen */
+/* Six equal columns, three on phones: Tabby's logo must never be under 24px high */
 .footer-payments {
   list-style: none;
   display: grid;
@@ -153,6 +153,13 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+@media (max-width: 640px) {
+  .footer-payments {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-width: 300px;
+  }
 }
 
 .footer-bottom p {

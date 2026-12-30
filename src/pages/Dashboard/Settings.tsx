@@ -18,7 +18,7 @@ import {
   updateEmailSettings,
 } from "../../services/firestore";
 import { saveTamaraSettings, testTamaraConnection } from "../../services/tamara";
-import { saveTabbySettings, testTabbyConnection } from "../../services/tabby";
+import { TABBY_METHOD_NAME } from "../../services/tabby";
 import {
   updatePassword,
   EmailAuthProvider,
@@ -27,6 +27,7 @@ import {
 import { auth } from "../../config/firebase";
 import type { StoreSettings } from "../../services/firestore";
 import EmkanSettingsPanel from "./EmkanSettingsPanel";
+import TabbySettingsPanel from "./TabbySettingsPanel";
 import "./Settings.css";
 
 const EMKAN_METHOD = {
@@ -69,7 +70,7 @@ const Settings: React.FC = () => {
     { id: "bank", name: "التحويل البنكي", enabled: true },
     { id: "card", name: "بطاقة ائتمان (PayPal)", enabled: true },
     { id: "tamara", name: "تمارا - قسّمها على 3", enabled: true },
-    { id: "tabby", name: "تابي - قسّمها على 4", enabled: true },
+    { id: "tabby", name: TABBY_METHOD_NAME, enabled: true },
     EMKAN_METHOD,
   ]);
 
@@ -78,13 +79,6 @@ const Settings: React.FC = () => {
     isConnected: false,
   });
   const [tamaraLoading, setTamaraLoading] = useState(false);
-
-  const [tabbySettings, setTabbySettings] = useState({
-    publicKey: "",
-    secretKey: "",
-    isConnected: false,
-  });
-  const [tabbyLoading, setTabbyLoading] = useState(false);
 
   const [emailSettings, setEmailSettings] = useState({
     smtpHost: "",
@@ -115,7 +109,9 @@ const Settings: React.FC = () => {
           if (settings.notifications)
             setNotificationSettings(settings.notifications);
           if (settings.payment?.methods) {
-            const { methods } = settings.payment;
+            const methods = settings.payment.methods.map((m) =>
+              m.id === "tabby" ? { ...m, name: TABBY_METHOD_NAME } : m,
+            );
             // متاجر حفظت إعداداتها قبل إضافة إمكان: الواجهة تعرضها مفعّلة
             setPaymentMethods(
               methods.some((m) => m.id === EMKAN_METHOD.id)
@@ -197,45 +193,6 @@ const Settings: React.FC = () => {
       alert(`فشل الحفظ: ${error.message || "خطأ غير معروف"}`);
     } finally {
       setTamaraLoading(false);
-    }
-  };
-
-  // اختبار وحفظ إعدادات تابي
-  const handleTestTabby = async () => {
-    if (!tabbySettings.publicKey || !tabbySettings.secretKey) {
-      alert("يرجى إدخال مفاتيح API");
-      return;
-    }
-    setTabbyLoading(true);
-    try {
-      const result = await testTabbyConnection(tabbySettings.publicKey, tabbySettings.secretKey);
-      if (result.success) {
-        setTabbySettings((prev) => ({ ...prev, isConnected: true }));
-        alert("تم الاتصال بتابي بنجاح!");
-      }
-    } catch (error: any) {
-      console.error("Tabby test error:", error);
-      alert(`فشل الاتصال: ${error.message || "خطأ غير معروف"}`);
-      setTabbySettings((prev) => ({ ...prev, isConnected: false }));
-    } finally {
-      setTabbyLoading(false);
-    }
-  };
-
-  const handleSaveTabby = async () => {
-    if (!tabbySettings.publicKey || !tabbySettings.secretKey) {
-      alert("يرجى إدخال مفاتيح API");
-      return;
-    }
-    setTabbyLoading(true);
-    try {
-      await saveTabbySettings(tabbySettings.publicKey, tabbySettings.secretKey);
-      alert("تم حفظ إعدادات تابي بنجاح");
-    } catch (error: any) {
-      console.error("Tabby save error:", error);
-      alert(`فشل الحفظ: ${error.message || "خطأ غير معروف"}`);
-    } finally {
-      setTabbyLoading(false);
     }
   };
 
@@ -673,70 +630,7 @@ const Settings: React.FC = () => {
                   )}
                 </div>
 
-                {/* Tabby Settings */}
-                <div className="tabby-settings">
-                  <h3>
-                    <Clock size={18} />
-                    إعدادات تابي
-                  </h3>
-                  <div className="form-group">
-                    <label>المفتاح العام (Public Key)</label>
-                    <input
-                      type="text"
-                      value={tabbySettings.publicKey}
-                      onChange={(e) =>
-                        setTabbySettings((prev) => ({
-                          ...prev,
-                          publicKey: e.target.value,
-                          isConnected: false,
-                        }))
-                      }
-                      placeholder="pk_xxxxx..."
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>المفتاح السري (Secret Key)</label>
-                    <input
-                      type="password"
-                      value={tabbySettings.secretKey}
-                      onChange={(e) =>
-                        setTabbySettings((prev) => ({
-                          ...prev,
-                          secretKey: e.target.value,
-                          isConnected: false,
-                        }))
-                      }
-                      placeholder="sk_xxxxx..."
-                    />
-                  </div>
-                  <div className="tabby-actions">
-                    <button
-                      className="btn btn-outline"
-                      onClick={handleTestTabby}
-                      disabled={tabbyLoading}
-                    >
-                      {tabbyLoading ? (
-                        <Loader className="spinner" size={16} />
-                      ) : (
-                        "اختبار الاتصال"
-                      )}
-                    </button>
-                    <button
-                      className="btn btn-primary"
-                      onClick={handleSaveTabby}
-                      disabled={tabbyLoading}
-                    >
-                      {tabbyLoading ? (
-                        <Loader className="spinner" size={16} />
-                      ) : (
-                        "حفظ الإعدادات"
-                      )}
-                    </button>
-                  </div>
-                  {tabbySettings.isConnected && (
-                    <p className="success-text">✓ متصل بتابي</p>
-                  )}
-                </div>
+                <TabbySettingsPanel />
               </div>
             </div>
           )}

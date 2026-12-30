@@ -121,13 +121,17 @@ getStoreIdentity(storeId)            // { baseUrl, brand } from that store's set
 
 ### Credential isolation caveat
 
-`functions/src/tabbyClient.ts` and `tamaraClient.ts` hold API keys in **module-level globals**
-shared by all stores in a warm container. Therefore:
+`functions/src/tamaraClient.ts` holds its API key in a **module-level global** shared by all stores
+in a warm container. Therefore:
 
-- Always call `initTabbyKeys(storeId)` / `initTamaraToken(storeId)` immediately before any call
-  into those clients. They overwrite the globals from that store's settings.
-- Any temporary use (test-connection handlers) must end with `clearApiKeys()` / `clearApiToken()`
+- Always call `initTamaraToken(storeId)` immediately before any call into that client. It
+  overwrites the global from that store's settings.
+- Any temporary use (test-connection handlers) must end with `clearApiToken()`
   in a `finally` block, or the test keys leak into the next store's request.
+
+Tabby lives in its own codebase, `functions-tabby/` (functions `otaibiTabby*`), and passes the
+store's credentials with every call. Never add `tabby*` functions to `functions/`: another store's
+live functions already use those names.
 
 `cjClient.ts` reads settings from Firestore per call and caches nothing, so it only needed
 `storeId` threading.
@@ -237,6 +241,11 @@ Create `.env.local` with `VITE_STORE_ID=techma` (it overrides `.env` and is giti
 ---
 
 ## 8. Deploy order
+
+> **Now that several stores are live in this project,** check `firebase functions:list` and the
+> deployed rules before deploying either from this repo. The steps below describe the original
+> migration; repeating step 2 as written can overwrite or delete other stores' functions and rules.
+> Tabby alone: `firebase deploy --only functions:otaibi-tabby`.
 
 The app stops reading legacy paths the moment new code ships, so sequence matters:
 

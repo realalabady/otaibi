@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Trash2, Plus, Minus, ShoppingBag, ArrowRight } from "lucide-react";
 import { useStore } from "../../store/useStore";
 import { getSettings } from "../../services/firestore";
+import TabbySnippet from "../../components/TabbySnippet/TabbySnippet";
 import "./Cart.css";
 
 interface ShippingSettings {
@@ -191,6 +192,8 @@ const Cart: React.FC = () => {
               <span>الإجمالي</span>
               <span>{formatPrice(total)}</span>
             </div>
+
+            <TabbySnippet kind="promo" source="cart" price={total} />
 
             <Link to="/checkout" className="btn btn-primary btn-lg btn-block">
               إتمام الطلب

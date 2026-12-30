@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Search,
   ShoppingCart,
@@ -26,6 +26,7 @@ const Header: React.FC = () => {
   const [searchOpen, setSearchOpen] = useState(false);
   const { cart, user, searchQuery, setSearchQuery, storeInfo } = useStore();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   const cartCount = cart.reduce((count, item) => count + item.quantity, 0);
   const storeName = storeInfo.storeName || "متجري";
@@ -72,7 +73,8 @@ const Header: React.FC = () => {
         </div>
       </div>
 
-      <PayLaterBanner />
+      {/* تابي تمنع أي نص تسويقي خاص بنا في صفحة الدفع */}
+      {pathname !== "/checkout" && <PayLaterBanner />}
 
       {/* Main Header */}
       <div className="header-main">

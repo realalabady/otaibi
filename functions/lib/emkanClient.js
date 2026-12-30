@@ -2,7 +2,7 @@
 /**
  * Emkan BNPL API client — "Merchant Integration Guide" v1.6.
  *
- * Unlike the Tamara/Tabby clients, credentials are passed into every call
+ * Unlike the Tamara client, credentials are passed into every call
  * instead of living in module globals, so stores sharing one Functions
  * deployment can never use each other's keys.
  */

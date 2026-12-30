@@ -131,7 +131,9 @@ const Orders: React.FC = () => {
           ? "تحويل بنكي"
           : o.paymentMethod === "emkan"
             ? "إمكان"
-            : "بطاقة",
+            : o.paymentMethod === "tabby"
+              ? "تابي"
+              : "بطاقة",
       statusLabels[o.status] || o.status,
       formatDate(o.createdAt),
     ]);
@@ -313,7 +315,9 @@ const Orders: React.FC = () => {
                               ? "تحويل بنكي"
                               : order.paymentMethod === "emkan"
                                 ? "إمكان"
-                                : "بطاقة ائتمان"}
+                                : order.paymentMethod === "tabby"
+                                  ? "تابي"
+                                  : "بطاقة ائتمان"}
                         </td>
                         <td>
                           {order.paymentStatus === "paid" ? (
@@ -580,7 +584,9 @@ const Orders: React.FC = () => {
                           ? "تحويل بنكي"
                           : selectedOrder.paymentMethod === "emkan"
                             ? "إمكان"
-                            : "بطاقة ائتمان"}
+                            : selectedOrder.paymentMethod === "tabby"
+                              ? "تابي"
+                              : "بطاقة ائتمان"}
                     </strong>
                   </div>
                   <div className="detail-row">
@@ -589,6 +595,18 @@ const Orders: React.FC = () => {
                       {selectedOrder.paymentStatus === "paid" ? "✅ مدفوع" : selectedOrder.paymentStatus === "failed" ? "❌ لم يُدفع" : selectedOrder.paymentStatus === "refunded" ? "↩️ مسترد" : selectedOrder.paymentMethod === "cash" ? "عند الاستلام" : "⏳ معلق"}
                     </strong>
                   </div>
+                  {selectedOrder.tabbyPaymentId && (
+                    <div className="detail-row">
+                      <span>رقم دفعة تابي:</span>
+                      <strong style={{ fontSize: "12px", fontFamily: "monospace" }}>{selectedOrder.tabbyPaymentId}</strong>
+                    </div>
+                  )}
+                  {!!selectedOrder.refundedAmount && !selectedOrder.emkanGateway && (
+                    <div className="detail-row">
+                      <span>المبلغ المسترد:</span>
+                      <strong>{formatPrice(selectedOrder.refundedAmount)} ر.س</strong>
+                    </div>
+                  )}
                   {selectedOrder.paypalOrderId && (
                     <div className="detail-row">
                       <span>رقم PayPal:</span>
